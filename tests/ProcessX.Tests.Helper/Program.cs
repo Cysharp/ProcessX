@@ -29,6 +29,15 @@ switch (mode)
         Console.Error.WriteLine(rest[1]);
         return 0;
 
+    case "lines": // lines <count>: numbered lines on both streams
+        var lines = int.Parse(rest[0]);
+        for (var i = 0; i < lines; i++)
+        {
+            Console.Out.WriteLine(i);
+            Console.Error.WriteLine(i);
+        }
+        return 0;
+
     case "upper": // stdin -> stdout, upper-cased
         while (Console.In.ReadLine() is { } line)
         {

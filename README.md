@@ -248,6 +248,7 @@ await run($"dotnet test").Timeout(TimeSpan.FromMinutes(5));
 | --- | --- |
 | `NoThrow()` | Do not throw on a non-zero exit code. |
 | `Quiet()`, `Quiet(false)` | Do not echo the output of this command to the console. It overrides `Zx.quiet`, so `Quiet(false)` echoes one command when everything else is quiet. |
+| `OnStdOut(handler)`, `OnStdErr(handler)` | Send each line to a synchronous or asynchronous handler instead of capturing or echoing that stream (see [Streaming](#streaming)). |
 | `Inherit()` | Do not capture: the process writes to the console directly, so colors, progress bars and prompts work. The result only has an exit code. |
 | `Timeout(TimeSpan)`, `Timeout(int seconds)` | Stop the process and throw `TimeoutException`. |
 | `WithCancellation(CancellationToken)` | Stop the process and throw `OperationCanceledException`. |
@@ -336,6 +337,30 @@ await new[]
 
 Streaming
 ---
+To log output as it arrives without keeping it all in memory, give each stream a line handler.
+
+```csharp
+await run($"dotnet test {project}")
+    .OnStdOut(Console.WriteLine)
+    .OnStdErr(Console.Error.WriteLine);
+```
+
+You can handle just one stream. For example, keep stdout as the result and send progress on stderr to a file.
+
+```csharp
+await using var logFile = new StreamWriter("progress.log");
+var result = await run($"curl -L {url}")
+    .OnStdErr(line => logFile.WriteLineAsync(line));
+```
+
+Each handler takes a line without its newline (`Action<string>`, `Func<string, Task>` or `Func<string, ValueTask>`). ProcessX waits for it before delivering the next line, so a slow handler can slow down the process. Lines arrive in order within each stream. There is no ordering guarantee between streams.
+
+Handled lines are never echoed or kept in `CommandResult` or `ProcessErrorException`. The other stream keeps its usual behavior. `Quiet()` only controls automatic echo. Setting a handler again replaces it. If a handler throws, ProcessX stops the command and propagates the exception even with `NoThrow()`.
+
+Cancellation and timeouts stop waiting for an asynchronous handler. Pass a cancellation token to your handler's own work if it should stop too.
+
+On a pipeline, `OnStdOut` handles the last command's stdout. `OnStdErr` handles stderr from all commands, except where an upstream command has its own `OnStdErr`. Calls to the shared handler are serialized. Separate handlers on different stages can run concurrently.
+
 `await foreach` reads stdout line by line while the process is running. Leaving the loop stops the process.
 
 ```csharp
@@ -344,6 +369,8 @@ await foreach (var line in run($"docker logs -f {container}"))
     if (line.Contains("ready")) break;
 }
 ```
+
+You can use `OnStdErr` with `await foreach` or [binary output](#binary-output). Both already consume stdout, as does piping a command into another one, so using `OnStdOut` there throws `InvalidOperationException` before launch. The same applies to combining either handler with `Inherit()` on the same command.
 
 Binary output
 ---
